@@ -1,43 +1,57 @@
 # Image Analyser
 
-A desktop tool for finding what changes across several nearly identical images. It was built for JetBrains Advent Calendar Day 13, where six Christmas dinner snapshots hide a sequence of five changes.
+I built this to solve **JetBrains Advent Calendar 🎄 Day 13 — Advent Sunday Special 😋**. The puzzle gives you six illustrations of the same Christmas dinner and a menu with five change columns. One detail disappears at each step. Find what changed and when, then read one letter from the matching menu row and column.
 
-The tool crops and aligns the snapshots, marks regions that differ, and shows a combined heatmap. You can reorder the panels, add notes to individual snapshots, and export the annotated board. The order and interpretation of the changes are up to you.
+The snapshots are busy enough that I kept searching the whole table again every time I switched panels. A candle flame and the top of a cake were especially easy to miss. I wanted the computer to tell me *where to look*, then I could decide what had gone missing and arrange the snapshots myself.
 
-## Run locally
+## The puzzle
 
-You need Python 3.12 or newer, [uv](https://docs.astral.sh/uv/), and a Python installation with Tkinter. Run `python -m tkinter` to check that Tkinter can open a window. On Linux, your distribution may package Tkinter separately.
+[![JetBrains Day 13 puzzle showing six Christmas dinner snapshots and the menu used to decode the answer](docs/day-13-puzzle.jpg)](full_puzzle.jpg)
 
-From the repository root:
+*Puzzle and illustrations by JetBrains. Open the image for the [original Day 13 puzzle sheet](full_puzzle.jpg), including the menu. For background on the series, see the [JetBrains Academy Advent Calendar announcement from 2024](https://blog.jetbrains.com/education/2024/12/23/jetbrains-academy-december-digest-2/).*
+
+## What I built
+
+[![Annotated Image Analyser board with the combined heatmap at left and the six dinner snapshots arranged in order at right](docs/day-13-board.jpg)](combined_timeline_notes.png)
+
+*The exported board. The top-left tile marks change regions on a reference snapshot. The lower-left heatmap shows the size of the difference at every pixel. The other six tiles are the reordered snapshots with my notes.*
+
+1. **Crop the six snapshots.** Auto-detect sweeps brightness thresholds, uses morphological closing and opening to clean up the masks, and clusters similarly sized rectangles. I can draw crops by hand if it picks the wrong edges.
+2. **Line up the crops.** The app resizes them to match the first crop and uses phase correlation on blurred grayscale copies to estimate translation. It tries both signs of the shift and keeps a warp only if it lowers the mean absolute error against the reference.
+3. **Filter and compare.** OpenCV convolves each colour crop with a normalized 5×5 Gaussian kernel. That softens fine texture and small registration errors. At each pixel and BGR channel, NumPy subtracts the smallest filtered value across the six images from the largest. It then takes the largest channel range. This gives the strongest absolute difference between any two panels at that pixel without explicitly comparing all 15 pairs.
+4. **Turn scores into regions.** The app ignores a six-pixel border, then thresholds the score, dilates the mask twice, and boxes the remaining contours. The threshold is adjustable. The heatmap uses the score before thresholding, so it also shows weaker differences.
+5. **Read the timeline.** All six snapshots share the same marked regions. I reordered the snapshots by what was still on the table and annotated each newly missing detail. The heatmap gave me locations. The ordered snapshots gave me the menu column for each location.
+
+<details>
+<summary>Spoiler — five changes and the code</summary>
+
+| Annotated panel | New change | Menu row | Change column | Letter |
+| --- | --- | --- | ---: | :---: |
+| #1 | Full table | — | — | — |
+| #2 | Top layer of the yellow cake disappears | Yellow cake | 1 | Q |
+| #3 | Center-right red wine glass disappears | Red wine glass | 2 | M |
+| #4 | Cookie disappears from the saucer | Cookie | 3 | V |
+| #5 | Left candle loses its flame | Candles | 4 | H |
+| #6 | Egg plate below the pink cake disappears | Egg plate | 5 | L |
+
+The code is **QMVHL**.
+
+</details>
+
+## Run it
+
+You need Python 3.12 or newer, [uv](https://docs.astral.sh/uv/), and Tkinter. Run `python -m tkinter` to check that Tkinter opens a window.
 
 ```sh
 uv sync
 uv run image-analyser puzzle.jpg
 ```
 
-Pass a different image path to analyse another collage. The program defaults to `puzzle.jpg` when you omit the argument.
+1. Press **A** to detect the panels or drag one crop around each snapshot. Use **Z** to undo a crop and **Enter** to build the board.
+2. Drag panel headers to reorder the snapshots. You can also select a panel and use the left and right arrow keys.
+3. Click a point on a snapshot to add a note. Double-click an existing note to edit it. Use **Thresh −** and **Thresh +** to tune the boxes, or **H** to toggle them.
+4. Press **S** to export `combined_timeline_notes.png` in the working directory. Saving again replaces that file.
 
-## Find and annotate changes
+Use the mouse wheel to zoom, middle or right drag to pan, **0** to fit the image, **1** for actual pixels, and **B** to return to crop selection.
 
-1. Press **A** to detect the panels, or drag a rectangle around each snapshot. Use the same framing for all of them. Press **Z** to remove the last crop.
-2. Press **Enter** to build the board. The first crop is the alignment reference. The left side shows all detected regions overlaid on a reference image and, with three or more panels, a combined heatmap.
-3. Drag panel headers to reorder the snapshots. Select a panel and use the arrow keys to move it one position at a time.
-4. Click inside a snapshot to add a note. Double-click an existing note to edit it. Use **Thresh −** and **Thresh +** to tune sensitivity, or **H** to toggle boxes.
-5. Press **S** to save `combined_timeline_notes.png` in the working directory. Saving again replaces that file.
-
-Use the mouse wheel to zoom, middle or right drag to pan, **0** to fit the image, and **1** for actual pixels. Press **B** to return to crop selection.
-
-## How the comparison works
-
-OpenCV detects similarly sized rectangles after thresholding and morphological cleanup. Each crop is resized to the reference dimensions if needed. The program estimates a translation with phase correlation on blurred grayscale crops and keeps a shifted version only when it reduces the average absolute error.
-
-For the comparison itself, OpenCV filters each colour crop with a symmetric 5×5 Gaussian kernel. NumPy computes the maximum minus the minimum across all panels at each pixel and colour channel, then takes the largest channel range. A threshold, dilation, and contour extraction turn that score into boxes. The heatmap uses a separately normalized view of the score.
-
-The comparison assumes similar framing. Rotations, exposure changes, compression artifacts, and inaccurate crops can create extra boxes. The heatmap shows where a difference occurred somewhere in the stack. It does not infer what moved or when it disappeared.
-
-## Puzzle files
-
-- `puzzle.jpg` contains the dinner panels and is the default input.
-- `full_puzzle.jpg` contains the full puzzle and menu.
-- `combined_timeline_notes.png` contains the annotated solution board and includes spoilers.
-- [`src/image_analyser/__init__.py`](src/image_analyser/__init__.py) contains the OpenCV pipeline and Tkinter interface.
+The [Python source](src/image_analyser/__init__.py) contains the OpenCV pipeline and Tkinter board. You can pass another collage as the image argument. Similar framing and consistent lighting help because the alignment only estimates translation.
